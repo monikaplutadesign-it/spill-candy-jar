@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cat Merge Game</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #a7e2ff, #f3a7ff);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+            color: #4b5563;
+        }
+
+        .glass-container {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-radius: 2rem;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
+        }
+
+        .container {
+            position: relative;
+            width: 350px;
+            height: 600px;
+            overflow: hidden;
+            touch-action: none; /* Prevent unwanted gestures */
+            margin-top: 20px;
+            margin-bottom: 0;
+        }
+
+        .score-board {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 350px;
+            margin-top: 20px;
+            padding: 10px 20px;
+            margin-bottom: 0;
+        }
+
+        .score-board h2 {
+            margin: 0;
+            font-size: 1.5rem;
+            color: #334155;
+        }
+
+        .score-board p {
+            margin: 0;
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #6366f1;
+        }
+
+        .game-over-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none; /* Hidden by default */
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            text-align: center;
+            border-radius: 20px;
+        }
+
+        .game-over-overlay h1 {
+            font-size: 2.5rem;
+            color: #ef4444;
+            margin-bottom: 10px;
+        }
+
+        .game-over-overlay p {
+            font-size: 1.5rem;
+            color: #4b5563;
+            margin-bottom: 20px;
+        }
+        
+        #restart-button {
+            background-color: white;
+            color: #4a4a4a;
+            font-weight: 600;
+            padding: 0.5rem 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            border-radius: 9999px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition-property: transform;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 300ms;
+            cursor: pointer;
+        }
+        
+        #restart-button:hover {
+            transform: scale(1.05);
+            background: rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div class="score-board glass-container">
+        <h2>Score</h2>
+        <p id="score">0</p>
+    </div>
+    <div class="container glass-container" id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div class="game-over-overlay glass-container" id="game-over-overlay">
+            <h1>Game Over</h1>
+            <p>Your Score: <span id="final-score">0</span></p>
+            <button id="restart-button">Restart Game</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.17.1/matter.min.js"></script>
+    <script>
+        // Matter.js aliases
+        const { Engine, Render, Runner, Bodies, World, Events } = Matter;
+
+        const container = document.getElementById('game-container');
+        const canvas = document.getElementById('game-canvas');
+        const scoreElement = document.getElementById('score');
+        const gameOverOverlay = document.getElementById('game-over-overlay');
+        const finalScoreElement = document.getElementById('final-score');
+        const restartButton = document.getElementById('restart-button');
+
+        let engine;
+        let render;
+        let runner;
+        let score = 0;
+        let isGameOver = false;
+        let currentCat = null;
+        
+        // The radii are now designed to grow by a consistent amount (10px) on each merge.
+        const CAT_TYPES = [
+            { type: 0, color: '#FCD34D', radius: 25, value: 10, emoji: '🟡' },    // Yellow
+            { type: 1, color: '#F97316', radius: 35, value: 20, emoji: '🟠' },    // Orange
+            { type: 2, color: '#84CC16', radius: 45, value: 40, emoji: '🟢' },    // Grass Green
+            { type: 3, color: '#3B82F6', radius: 55, value: 80, emoji: '🔵' },    // Sky-blue
+            { type: 4, color: '#4338CA', radius: 65, value: 160, emoji: '🟣' },   // Ultramarine
+            { type: 5, color: '#6D28D9', radius: 75, value: 320, emoji: '🔮' },   // Violet
+            { type: 6, color: '#EF4444', radius: 85, value: 640, emoji: '🔴' }    // Red
+        ];
+        
+        // Function to get a random cat type from the first three types
+        function getRandomCatType() {
+            const index = Math.floor(Math.random() * 3);
+            return CAT_TYPES[index];
+        }
+
+        // Cat creation function
+        function createCat(x, y, type) {
+            const cat = Bodies.circle(x, y, type.radius, {
+                restitution: 0.5,
+                friction: 0.05,
+                render: {
+                    fillStyle: type.color,
+                },
+                catType: type.type,
+                label: `cat-${type.type}`,
+                collisionFilter: { group: 1 }
+            });
+            return cat;
+        }
+        
+        // Function to draw a gem emoji with a colored glow
+        function drawGemEmoji(body, context) {
+            const catType = CAT_TYPES.find(c => c.type === body.catType);
+            const radius = catType.radius;
+            const x = body.position.x;
+            const y = body.position.y;
+            
+            // Draw the glass-style background circle
+            const gradient = context.createRadialGradient(x, y, radius * 0.1, x, y, radius);
+            gradient.addColorStop(0, `rgba(255, 255, 255, 0.7)`);
+            gradient.addColorStop(0.5, `${catType.color}a0`);
+            gradient.addColorStop(1, `${catType.color}ff`);
+
+            context.beginPath();
+            context.arc(x, y, radius, 0, 2 * Math.PI);
+            context.fillStyle = gradient;
+            context.fill();
+            
+            // Draw a subtle white outline for the glass effect
+            context.beginPath();
+            context.arc(x, y, radius, 0, 2 * Math.PI);
+            context.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+            context.lineWidth = 2;
+            context.stroke();
+            
+            // Set font and alignment for the emoji
+            context.font = `${radius * 1.5}px Arial`;
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            
+            // Apply glow effect
+            context.shadowColor = catType.color;
+            context.shadowBlur = 20;
+            context.shadowOffsetX = 0;
+            context.shadowOffsetY = 0;
+            
+            // Draw the emoji
+            context.fillText(catType.emoji, x, y);
+
+            // Reset shadow to avoid affecting other drawings
+            context.shadowBlur = 0;
+        }
+
+        // Setup Matter.js
+        function setupGame() {
+            // Reset state
+            isGameOver = false;
+            score = 0;
+            scoreElement.textContent = score;
+            gameOverOverlay.style.display = 'none';
+
+            // Create an engine
+            engine = Engine.create();
+            engine.gravity.scale = 0.0015; // Slower gravity
+
+            // Create a renderer
+            render = Render.create({
+                element: container,
+                canvas: canvas,
+                engine: engine,
+                options: {
+                    width: container.clientWidth,
+                    height: container.clientHeight,
+                    background: 'transparent',
+                    wireframes: false,
+                }
+            });
+
+            // Custom rendering to draw the lollipops
+            render.options.wireframes = false;
+            render.options.background = 'transparent';
+            render.options.showPerformance = false;
+
+            render.beforeRender = function(event) {
+                const context = render.context;
+                const bodies = Matter.Composite.allBodies(engine.world);
+
+                // Clear the canvas
+                context.clearRect(0, 0, render.canvas.width, render.canvas.height);
+
+                for (let i = 0; i < bodies.length; i++) {
+                    const body = bodies[i];
+                    if (body.label.startsWith('cat-')) {
+                        drawGemEmoji(body, context);
+                    } else {
+                        // For walls and other bodies, use the default rendering
+                        Render.bodies(render, [body], context);
+                    }
+                }
+                
+                // Draw the next cat at the cursor position if it's ready to be dropped
+                if (currentCat) {
+                    drawGemEmoji(currentCat, context);
+                }
+            };
+
+            // Create boundaries
+            const wallOptions = {
+                isStatic: true,
+                render: { visible: false } // Removed the borders
+            };
+
+            const ground = Bodies.rectangle(container.clientWidth / 2, container.clientHeight, container.clientWidth, 40, wallOptions);
+            const leftWall = Bodies.rectangle(0, container.clientHeight / 2, 40, container.clientHeight, wallOptions);
+            const rightWall = Bodies.rectangle(container.clientWidth, container.clientHeight / 2, 40, container.clientHeight, wallOptions);
+            const ceiling = Bodies.rectangle(container.clientWidth / 2, 0, container.clientWidth, 20, { ...wallOptions, render: { visible: false } });
+
+            World.add(engine.world, [ground, leftWall, rightWall, ceiling]);
+
+            // Create a new cat to drop when a drop is possible
+            spawnNewCat();
+
+            // Run the engine
+            runner = Runner.create();
+            Runner.run(runner, engine);
+            Render.run(render);
+
+            // Event listeners
+            canvas.addEventListener('mousedown', dropCat);
+            canvas.addEventListener('touchstart', dropCat);
+
+            Events.on(engine, 'collisionStart', onCollision);
+            Events.on(engine, 'beforeUpdate', checkGameOver);
+        }
+
+        function spawnNewCat() {
+            if (isGameOver) return;
+            const catType = getRandomCatType();
+            currentCat = createCat(container.clientWidth / 2, 50, catType);
+            Matter.Body.setStatic(currentCat, true);
+        }
+
+        function dropCat(event) {
+            if (isGameOver || !currentCat) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const clientX = event.clientX || event.touches[0].clientX;
+            const x = clientX - rect.left;
+            
+            Matter.Body.setPosition(currentCat, { x: x, y: 50 });
+            Matter.Body.setVelocity(currentCat, { x: 0, y: 1 });
+            Matter.Body.setStatic(currentCat, false);
+            
+            World.add(engine.world, currentCat); // Add the body to the world
+            currentCat = null;
+            
+            // Spawn the next cat immediately
+            spawnNewCat();
+        }
+
+        function onCollision(event) {
+            const pairs = event.pairs;
+            pairs.forEach(pair => {
+                const bodyA = pair.bodyA;
+                const bodyB = pair.bodyB;
+
+                // Check for cat-cat collisions and if they are the same type
+                if (bodyA.label.startsWith('cat-') && bodyB.label.startsWith('cat-') && bodyA.catType === bodyB.catType) {
+                    const catType = bodyA.catType;
+                    const nextCatTypeIndex = catType + 1;
+
+                    // Ensure the next cat type exists
+                    if (nextCatTypeIndex < CAT_TYPES.length) {
+                        const nextCatType = CAT_TYPES[nextCatTypeIndex];
+                        const newX = (bodyA.position.x + bodyB.position.x) / 2;
+                        const newY = (bodyA.position.y + bodyB.position.y) / 2;
+
+                        // Add score
+                        score += nextCatType.value;
+                        scoreElement.textContent = score;
+
+                        // Remove the two old cats
+                        World.remove(engine.world, [bodyA, bodyB]);
+
+                        // Add the new merged cat
+                        const newCat = createCat(newX, newY, nextCatType);
+                        World.add(engine.world, newCat);
+                    } else {
+                        // Max level cat, just remove the two
+                        World.remove(engine.world, [bodyA, bodyB]);
+                    }
+                }
+            });
+        }
+
+        function checkGameOver() {
+            if (isGameOver) return;
+            
+            // Game over logic
+            const bodies = Matter.Composite.allBodies(engine.world);
+            for (const body of bodies) {
+                if (body.label.startsWith('cat-') && body.position.y < 50 && body.velocity.y > 0.1) {
+                    isGameOver = true;
+                    Matter.Runner.stop(runner);
+                    finalScoreElement.textContent = score;
+                    gameOverOverlay.style.display = 'flex';
+                    return; 
+                }
+            }
+        }
+
+        restartButton.addEventListener('click', () => {
+            World.clear(engine.world);
+            Matter.Engine.clear(engine);
+            Matter.Render.stop(render);
+            Matter.Runner.stop(runner);
+            setupGame();
+        });
+
+        // Initial setup
+        window.onload = function() {
+            setupGame();
+        };
+
+        // Handle resize events to keep the canvas size correct
+        window.addEventListener('resize', () => {
+            if (render) {
+                render.canvas.width = container.clientWidth;
+                render.canvas.height = container.clientHeight;
+            }
+        });
+
+        // Logic to control the current cat before dropping
+        canvas.addEventListener('mousemove', (event) => {
+            if (isGameOver || !currentCat) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            Matter.Body.setPosition(currentCat, { x: x, y: 50 });
+        });
+        
+    </script>
+</body>
+</html>
